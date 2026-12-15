@@ -22,6 +22,12 @@ import json
 import unicodedata
 import webbrowser
 
+try:  # use the system's certificate store (helps behind antivirus / company HTTPS inspection)
+    import truststore
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
 import imageio_ffmpeg
 import requests
 import spotipy
@@ -54,8 +60,8 @@ def has_credentials():
     return bool(cid and secret) and not cid.startswith("your_") and not secret.startswith("your_")
 
 
-def credentials_valid(cid, secret):
-    """Check the pair against Spotify's token endpoint."""
+def check_credentials(cid, secret):
+    """Check the pair against Spotify's token endpoint. Returns None if OK, else a reason to show."""
     try:
         r = requests.post(
             "https://accounts.spotify.com/api/token",
@@ -63,9 +69,45 @@ def credentials_valid(cid, secret):
             auth=(cid, secret),
             timeout=15,
         )
-        return r.status_code == 200
-    except requests.RequestException:
-        return False
+    except requests.exceptions.SSLError as e:
+        return (
+            f"Couldn't make a secure connection to Spotify ({e.__class__.__name__}).\n"
+            "Antivirus or company network software that inspects HTTPS often causes this.\n"
+            "Try again on another network, or turn off the antivirus's HTTPS/web scanning briefly."
+        )
+    except requests.RequestException as e:
+        return f"Couldn't reach Spotify ({e.__class__.__name__}). Check your internet connection and try again."
+    if r.status_code == 200:
+        return None
+    try:
+        detail = r.json().get("error_description") or r.json().get("error")
+    except ValueError:
+        detail = None
+    return f"Spotify rejected those credentials (HTTP {r.status_code}{': ' + detail if detail else ''})."
+
+
+def clean_key(s):
+    """Drop spaces and invisible characters a paste can bring along."""
+    return "".join(c for c in s if c.isprintable() and not c.isspace())
+
+
+KEY_RE = re.compile(r"[0-9a-fA-F]{32}")
+
+
+def ask_key(label, hidden):
+    """Ask for a 32-character Spotify key, explaining what went wrong if it doesn't look right."""
+    while True:
+        prompt = f"Paste your {label}" + (" (hidden as you type): " if hidden else ": ")
+        value = clean_key(getpass.getpass(prompt) if hidden else input(prompt))
+        if KEY_RE.fullmatch(value):
+            return value
+        print(
+            f"That doesn't look like a {label}: it should be 32 letters and numbers, "
+            f"but {len(value)} characters arrived."
+        )
+        if hidden:
+            print("Pasting into a hidden field doesn't work in some windows, so it will be shown this time.")
+            hidden = False
 
 
 def setup_credentials():
@@ -91,11 +133,15 @@ Your browser will open the Spotify Developer Dashboard.
     webbrowser.open(DASHBOARD)
 
     while True:
-        cid = input("\nPaste your Client ID: ").strip()
-        secret = getpass.getpass("Paste your Client Secret (hidden as you type): ").strip()
-        if credentials_valid(cid, secret):
+        print()
+        cid = ask_key("Client ID", hidden=False)
+        secret = ask_key("Client Secret", hidden=True)
+        problem = check_credentials(cid, secret)
+        if not problem:
             break
-        print("Spotify rejected those credentials. Check for extra spaces and try again.")
+        print(problem)
+        if "rejected" in problem:
+            print("Copy the Client ID and Client secret again from the app's Settings page and retry.")
 
     path = os.path.join(HERE, ".env")
     with open(path, "w") as f:
