@@ -6,7 +6,7 @@ where py >nul 2>nul
 if errorlevel 1 (
   echo Python 3 is required. Opening the download page...
   start https://www.python.org/downloads/
-  echo Install Python (tick "Add python.exe to PATH"), then double-click this file again.
+  echo Install Python (tick "Add python.exe to PATH"^), then double-click this file again.
   pause
   exit /b 1
 )

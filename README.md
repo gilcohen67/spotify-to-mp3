@@ -29,7 +29,7 @@ Everyone uses their **own** Spotify developer app, so never share your `.env` fi
 
 ## Terminal setup (optional)
 
-Requires Python 3.9+ (ffmpeg is installed automatically).
+Requires Python 3.9+ (ffmpeg is installed automatically). On Linux there's no double-click launcher, so use these steps. On Ubuntu/Debian, install venv support first: `sudo apt install python3-venv`.
 
 ```bash
 python3 -m venv .venv
